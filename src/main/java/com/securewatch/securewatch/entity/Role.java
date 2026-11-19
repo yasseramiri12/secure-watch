@@ -3,6 +3,8 @@ package com.securewatch.securewatch.entity;
 import jakarta.persistence.*;
 
 import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Objects;
 
 @Entity
@@ -30,6 +32,9 @@ public class Role {
 
     @Column(name = "DATE_MODIFICATION")
     private LocalDateTime dateModification;
+
+    @OneToMany(mappedBy = "role", cascade = CascadeType.ALL, orphanRemoval = true)
+    private List<AttributionPermission> attributionsPermissions = new ArrayList<>();
 
     @Version
     private int version;
