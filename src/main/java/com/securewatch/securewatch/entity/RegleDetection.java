@@ -6,13 +6,19 @@ import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
+import jakarta.persistence.FetchType;
 import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
+import jakarta.persistence.JoinColumn;
+import jakarta.persistence.ManyToOne;
+import jakarta.persistence.PrePersist;
+import jakarta.persistence.PreUpdate;
 import jakarta.persistence.Table;
 import jakarta.persistence.Version;
 
 import java.time.LocalDateTime;
+import java.util.Objects;
 
 @Entity
 @Table(name = "SW_REGLES_DETECTION")
@@ -59,7 +65,46 @@ public class RegleDetection {
     @Column(name = "VERSION")
     private int version;
 
+    @ManyToOne(fetch = FetchType.LAZY, optional = false)
+    @JoinColumn(name = "CREE_PAR_ID", nullable = false)
+    private Utilisateur creePar;
+
     protected RegleDetection() {}
+
+    public RegleDetection(String nom, String description, String critere, int seuil,
+                           int fenetreSecondes, NiveauLog niveauMinimal,
+                           SeveriteAlerte severiteAlerte, boolean active,
+                           Utilisateur creePar) {
+        validerSeuils(seuil, fenetreSecondes);
+        this.nom = Objects.requireNonNull(nom, "Le nom est obligatoire");
+        this.description = description;
+        this.critere = Objects.requireNonNull(critere, "Le critère est obligatoire");
+        this.seuil = seuil;
+        this.fenetreSecondes = fenetreSecondes;
+        this.niveauMinimal = Objects.requireNonNull(niveauMinimal, "Le niveau minimal est obligatoire");
+        this.severiteAlerte = Objects.requireNonNull(severiteAlerte, "La sévérité est obligatoire");
+        this.active = active;
+        this.creePar = Objects.requireNonNull(creePar, "Le créateur est obligatoire");
+    }
+
+    private static void validerSeuils(int seuil, int fenetreSecondes) {
+        if (seuil < 1) {
+            throw new IllegalArgumentException("Le seuil doit être supérieur ou égal à 1");
+        }
+        if (fenetreSecondes < 1) {
+            throw new IllegalArgumentException("La fenêtre doit être supérieure ou égale à 1 seconde");
+        }
+    }
+
+    @PrePersist
+    protected void avantInsertion() {
+        this.dateCreation = LocalDateTime.now();
+    }
+
+    @PreUpdate
+    protected void avantModification() {
+        this.dateModification = LocalDateTime.now();
+    }
 
     public Long getId() {
         return id;
@@ -108,5 +153,32 @@ public class RegleDetection {
     public int getVersion() {
         return version;
     }
-}
 
+    public Utilisateur getCreePar() {
+        return creePar;
+    }
+
+    public void activer() {
+        this.active = true;
+    }
+
+    public void desactiver() {
+        this.active = false;
+    }
+
+    public void modifier(String nom, String description, String critere, int seuil,
+                         int fenetreSecondes, NiveauLog niveauMinimal, SeveriteAlerte severiteAlerte) {
+        Objects.requireNonNull(nom, "Le nom est obligatoire");
+        Objects.requireNonNull(critere, "Le critère est obligatoire");
+        Objects.requireNonNull(niveauMinimal, "Le niveau minimal est obligatoire");
+        Objects.requireNonNull(severiteAlerte, "La sévérité est obligatoire");
+        validerSeuils(seuil, fenetreSecondes);
+        this.nom = nom;
+        this.description = description;
+        this.critere = critere;
+        this.seuil = seuil;
+        this.fenetreSecondes = fenetreSecondes;
+        this.niveauMinimal = niveauMinimal;
+        this.severiteAlerte = severiteAlerte;
+    }
+}

@@ -2,7 +2,6 @@ package com.securewatch.securewatch.entity;
 
 import jakarta.persistence.*;
 
-import java.io.Serializable;
 import java.time.LocalDateTime;
 import java.util.Objects;
 
@@ -11,16 +10,17 @@ import java.util.Objects;
         uniqueConstraints = @UniqueConstraint(
                 name = "UK_ATTR_PERM_ROLE_PERM",
                 columnNames = {"ROLE_ID", "PERMISSION_ID"}))
-public class AttributionPermission implements Serializable {
+public class AttributionPermission {
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
+    @Column(name = "ID")
     private Long id;
 
-    @ManyToOne(fetch = FetchType.LAZY)
+    @ManyToOne(fetch = FetchType.LAZY, optional = false)
     @JoinColumn(name = "ROLE_ID", nullable = false)
     private Role role;
 
-    @ManyToOne(fetch = FetchType.LAZY)
+    @ManyToOne(fetch = FetchType.LAZY, optional = false)
     @JoinColumn(name = "PERMISSION_ID", nullable = false)
     private Permission permission;
 
@@ -31,11 +31,11 @@ public class AttributionPermission implements Serializable {
     @Column(name = "DATE_ATTRIBUTION", nullable = false, updatable = false)
     private LocalDateTime dateAttribution;
 
-    public AttributionPermission () {}
+    protected AttributionPermission () {}
 
     public AttributionPermission (Role role, Permission permission, Utilisateur accordeePar) {
-        this.role = role;
-        this.permission = permission;
+        this.role = Objects.requireNonNull(role, "Le rôle est obligatoire");
+        this.permission = Objects.requireNonNull(permission, "La permission est obligatoire");
         this.accordeePar = accordeePar;
     }
 

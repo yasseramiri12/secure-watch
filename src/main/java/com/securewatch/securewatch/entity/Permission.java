@@ -13,7 +13,7 @@ public class Permission {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     @Column(name = "ID")
     private Long id;
-    @Column(name = "CODE", nullable = false, length = 60, unique = true)
+    @Column(name = "CODE", nullable = false, length = 60, unique = true, updatable = false)
     private String code;
     @Column(name = "DESCRIPTION")
     private String description;
@@ -22,12 +22,12 @@ public class Permission {
     @Column(name = "DATE_CREATION", nullable = false, updatable = false)
     private LocalDateTime dateCreation;
 
-    public Permission() {}
+    protected Permission() {}
 
     public Permission(String code, String description, String categorie){
-        this.code = code;
+        this.code = Objects.requireNonNull(code, "Le code est obligatoire");
         this.description = description;
-        this.categorie = categorie;
+        this.categorie = Objects.requireNonNull(categorie, "La catégorie est obligatoire");
     }
 
     @PrePersist
