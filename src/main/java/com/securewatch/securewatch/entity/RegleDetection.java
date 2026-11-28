@@ -2,6 +2,7 @@ package com.securewatch.securewatch.entity;
 
 import com.securewatch.securewatch.enumeration.NiveauLog;
 import com.securewatch.securewatch.enumeration.SeveriteAlerte;
+import com.securewatch.securewatch.model.Log;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
@@ -17,7 +18,11 @@ import jakarta.persistence.PreUpdate;
 import jakarta.persistence.Table;
 import jakarta.persistence.Version;
 
+import java.time.Duration;
 import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.List;
 import java.util.Objects;
 
 @Entity
@@ -109,51 +114,39 @@ public class RegleDetection {
     public Long getId() {
         return id;
     }
-
     public String getNom() {
         return nom;
     }
-
     public String getDescription() {
         return description;
     }
-
     public String getCritere() {
         return critere;
     }
-
     public int getSeuil() {
         return seuil;
     }
-
     public int getFenetreSecondes() {
         return fenetreSecondes;
     }
-
     public NiveauLog getNiveauMinimal() {
         return niveauMinimal;
     }
-
     public SeveriteAlerte getSeveriteAlerte() {
         return severiteAlerte;
     }
-
     public boolean isActive() {
         return active;
     }
-
     public LocalDateTime getDateCreation() {
         return dateCreation;
     }
-
     public LocalDateTime getDateModification() {
         return dateModification;
     }
-
     public int getVersion() {
         return version;
     }
-
     public Utilisateur getCreePar() {
         return creePar;
     }
@@ -161,7 +154,6 @@ public class RegleDetection {
     public void activer() {
         this.active = true;
     }
-
     public void desactiver() {
         this.active = false;
     }
@@ -180,5 +172,50 @@ public class RegleDetection {
         this.fenetreSecondes = fenetreSecondes;
         this.niveauMinimal = niveauMinimal;
         this.severiteAlerte = severiteAlerte;
+    }
+
+    public List<Log> evaluer(List<Log> logs) {
+        if (!active || logs == null || logs.isEmpty()) {
+            return List.of();
+        }
+
+        // 1. Garder les logs assez graves qui contiennent le critère (sans modifier la liste reçue)
+        List<Log> correspondants = new ArrayList<>();
+        for (Log log : logs) {
+            if (log != null && log.atteintNiveau(niveauMinimal) && log.contient(critere)) {
+                correspondants.add(log);
+            }
+        }
+        if (correspondants.size() < seuil) {
+            return List.of();
+        }
+
+        // 2. Trier par date croissante
+        correspondants.sort(Comparator.comparing(Log::getHorodatage));
+
+        // 3. Fenêtre glissante : debut avance quand l'écart dépasse la fenêtre
+        Duration fenetre = Duration.ofSeconds(fenetreSecondes);
+        int debut = 0;
+        for (int fin = 0; fin < correspondants.size(); fin++) {
+            while (!dansLaFenetre(correspondants.get(debut), correspondants.get(fin), fenetre)) {
+                debut++;
+            }
+            if (fin - debut + 1 >= seuil) {
+                // Seuil atteint : on garde aussi les logs suivants encore dans la fenêtre
+                int dernier = fin;
+                while (dernier + 1 < correspondants.size()
+                        && dansLaFenetre(correspondants.get(debut), correspondants.get(dernier + 1), fenetre)) {
+                    dernier++;
+                }
+                return List.copyOf(correspondants.subList(debut, dernier + 1));
+            }
+        }
+        return List.of();
+    }
+
+    // Fenêtre inclusive : un écart exactement égal à la fenêtre est accepté
+    private static boolean dansLaFenetre(Log premier, Log dernier, Duration fenetre) {
+        return Duration.between(premier.getHorodatage(), dernier.getHorodatage())
+                .compareTo(fenetre) <= 0;
     }
 }

@@ -53,23 +53,18 @@ public class Systeme {
     public Long getId() {
         return id;
     }
-
     public String getNom() {
         return nom;
     }
-
     public String getNomHote() {
         return nomHote;
     }
-
     public String getAdresseIP() {
         return adresseIP;
     }
-
     public String getTypeSysteme() {
         return typeSysteme;
     }
-
     public String getDescription() {
         return description;
     }
