@@ -211,7 +211,7 @@ public class RegleDetection {
             }
         }
         return List.of();
-    }
+    }   //COMPRENDRE CETTE METHODE (et encore pour une deuxieme fois)
 
     // Fenêtre inclusive : un écart exactement égal à la fenêtre est accepté
     private static boolean dansLaFenetre(Log premier, Log dernier, Duration fenetre) {

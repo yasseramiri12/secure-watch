@@ -2,6 +2,7 @@ package com.securewatch.securewatch.entity;
 
 import jakarta.persistence.*;
 
+import java.time.Duration;
 import java.time.LocalDateTime;
 import java.util.Locale;
 import java.util.Objects;
@@ -103,6 +104,48 @@ public class Utilisateur {
 
     public void changerMotDePasseHache(String nouveauHachage) {
         this.motDePasseHache = Objects.requireNonNull(nouveauHachage, "Le hachage est obligatoire");
+    }
+
+    public void activer() {
+        this.actif = true;
+    }
+
+    public void desactiver() {
+        this.actif = false;
+    }
+
+    public boolean estVerrouille() {
+        return verrouilleJusqua != null && verrouilleJusqua.isAfter(LocalDateTime.now());
+    }
+
+    public void enregistrerEchecConnexion(int maxTentatives, Duration dureeVerrouillage) {
+        if (maxTentatives < 1) {
+            throw new IllegalArgumentException("Le nombre maximal de tentatives doit être supérieur ou égal à 1");
+        }
+        Objects.requireNonNull(dureeVerrouillage, "La durée de verrouillage est obligatoire");
+        if (dureeVerrouillage.isZero() || dureeVerrouillage.isNegative()) {
+            throw new IllegalArgumentException("La durée de verrouillage doit être positive");
+        }
+        if (estVerrouille()) {
+            return;
+        }
+        this.tentativesEchec++;
+        if (this.tentativesEchec >= maxTentatives) {
+            this.verrouilleJusqua = LocalDateTime.now().plus(dureeVerrouillage);
+            this.tentativesEchec = 0;
+        }
+    }
+
+    public void enregistrerConnexionReussie() {
+        if (!this.actif) {
+            throw new IllegalStateException("Le compte est désactivé");
+        }
+        if (estVerrouille()) {
+            throw new IllegalStateException("Le compte est verrouillé");
+        }
+        this.tentativesEchec = 0;
+        this.verrouilleJusqua = null;
+        this.derniereConnexion = LocalDateTime.now();
     }
 
     @Override

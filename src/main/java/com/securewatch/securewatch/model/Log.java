@@ -17,7 +17,7 @@ public class Log {
     private final Map<String, String> champsSupplementaires;
 
     public Log(String idGraylog, LocalDateTime horodatage, String source, String message, NiveauLog niveau, Map<String, String> champsSupplementaires) {
-        if (idGraylog == null || idGraylog.isEmpty()) {
+        if (idGraylog == null || idGraylog.isBlank()) {
             throw new IllegalArgumentException("L'identifiant Graylog ne peut pas être nul ou vide.");
         }
         if (horodatage == null) {
@@ -65,6 +65,8 @@ public class Log {
         return false;
     }
 
+    // Relies on the declaration order of NiveauLog: least severe to most severe.
+    // If the enum order changes, this method becomes wrong.
     public boolean atteintNiveau(NiveauLog niveauRecherche) {
         if (niveau == null || niveauRecherche == null) {
             return false;
