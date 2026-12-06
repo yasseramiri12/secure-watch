@@ -11,13 +11,16 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 
+/**
+ * Les codes sont stockés en majuscules : l'appelant doit les fournir tels quels.
+ */
 @ApplicationScoped
 public class PermissionRepository {
 
     @PersistenceContext(unitName = "SecureWatchPU")
     private EntityManager entityManager;
 
-    public Optional<Permission> trouverParId(long id){
+    public Optional<Permission> trouverParId(Long id){
         Objects.requireNonNull(id, "L'identifiant est obligatoire.");
         return Optional.ofNullable(entityManager.find(Permission.class, id));
     }
