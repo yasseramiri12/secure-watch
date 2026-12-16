@@ -1,0 +1,81 @@
+package com.securewatch.securewatch.rest;
+
+import com.securewatch.securewatch.enumeration.NiveauLog;
+import com.securewatch.securewatch.exception.EntiteIntrouvableException;
+import com.securewatch.securewatch.integration.GraylogSearchPage;
+import com.securewatch.securewatch.model.Log;
+import com.securewatch.securewatch.security.Permissions;
+import com.securewatch.securewatch.security.RequirePermission;
+import com.securewatch.securewatch.service.LogIntegrationService;
+import jakarta.enterprise.context.RequestScoped;
+import jakarta.inject.Inject;
+import jakarta.ws.rs.DefaultValue;
+import jakarta.ws.rs.GET;
+import jakarta.ws.rs.Path;
+import jakarta.ws.rs.PathParam;
+import jakarta.ws.rs.Produces;
+import jakarta.ws.rs.QueryParam;
+import jakarta.ws.rs.core.MediaType;
+
+import java.time.LocalDateTime;
+import java.time.ZoneOffset;
+import java.time.format.DateTimeParseException;
+import java.util.List;
+
+@Path("/logs")
+@RequestScoped
+@Produces(MediaType.APPLICATION_JSON)
+public class LogResource {
+
+    private static final int FENETRE_PAR_DEFAUT_MINUTES = 15;
+
+    @Inject
+    private LogIntegrationService logIntegrationService;
+
+    @GET
+    @RequirePermission(Permissions.LOG_READ)
+    public List<Log> rechercher(
+            @QueryParam("requete") String requete,
+            @QueryParam("debut") String debutParam,
+            @QueryParam("fin") String finParam,
+            @QueryParam("niveauMinimal") NiveauLog niveauMinimal) {
+
+        LocalDateTime fin = parserDateOuDefaut(finParam, LocalDateTime.now(ZoneOffset.UTC));
+        LocalDateTime debut = parserDateOuDefaut(debutParam, fin.minusMinutes(FENETRE_PAR_DEFAUT_MINUTES));
+        return logIntegrationService.rechercherLogs(requete, debut, fin, niveauMinimal);
+    }
+
+    @GET
+    @Path("/evenements")
+    @RequirePermission(Permissions.LOG_READ)
+    public GraylogSearchPage rechercherEvenementsSecurite(
+            @QueryParam("requete") String requete,
+            @QueryParam("debut") String debutParam,
+            @QueryParam("fin") String finParam,
+            @QueryParam("offset") @DefaultValue("0") int offset,
+            @QueryParam("limit") @DefaultValue("50") int limit) {
+
+        LocalDateTime fin = parserDateOuDefaut(finParam, LocalDateTime.now(ZoneOffset.UTC));
+        LocalDateTime debut = parserDateOuDefaut(debutParam, fin.minusMinutes(FENETRE_PAR_DEFAUT_MINUTES));
+        return logIntegrationService.rechercherPageEvenementsSecurite(requete, debut, fin, offset, limit);
+    }
+
+    @GET
+    @Path("/{idMessage}")
+    @RequirePermission(Permissions.LOG_READ)
+    public Log consulterDetails(@PathParam("idMessage") String idMessage) {
+        return logIntegrationService.consulterDetailsEvenement(idMessage)
+                .orElseThrow(() -> new EntiteIntrouvableException("Événement Graylog introuvable."));
+    }
+
+    private static LocalDateTime parserDateOuDefaut(String valeur, LocalDateTime defaut) {
+        if (valeur == null || valeur.isBlank()) {
+            return defaut;
+        }
+        try {
+            return LocalDateTime.parse(valeur.trim());
+        } catch (DateTimeParseException e) {
+            throw new IllegalArgumentException("Format de date invalide (ISO-8601 attendu).");
+        }
+    }
+}

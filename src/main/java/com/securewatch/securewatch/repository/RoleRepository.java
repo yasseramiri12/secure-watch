@@ -52,6 +52,13 @@ public class RoleRepository {
         return role;
     }
 
+    @Transactional(Transactional.TxType.MANDATORY)
+    public void supprimer(Role role) {
+        Objects.requireNonNull(role, "Le rôle est obligatoire.");
+        // Suppose une entité gérée par le contexte de persistance.
+        entityManager.remove(role);
+    }
+
     public Optional<Role> trouverAvecPermissionsParId(Long id){
         Objects.requireNonNull(id, "L'identifiant est obligatoire.");
         return entityManager.createQuery("SELECT DISTINCT r FROM Role r "
