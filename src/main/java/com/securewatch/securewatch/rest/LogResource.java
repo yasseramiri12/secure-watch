@@ -30,6 +30,7 @@ import java.util.List;
 public class LogResource {
 
     private static final int FENETRE_PAR_DEFAUT_MINUTES = 15;
+    static final int LIMITE_MAX = 500;
 
     @Inject
     private LogIntegrationService logIntegrationService;
@@ -56,6 +57,14 @@ public class LogResource {
             @QueryParam("fin") String finParam,
             @QueryParam("offset") @DefaultValue("0") int offset,
             @QueryParam("limit") @DefaultValue("50") int limit) {
+
+        if (offset < 0) {
+            throw new IllegalArgumentException("L'offset doit être supérieur ou égal à 0.");
+        }
+        if (limit < 1 || limit > LIMITE_MAX) {
+            throw new IllegalArgumentException(
+                    "La limite doit être comprise entre 1 et " + LIMITE_MAX + ".");
+        }
 
         LocalDateTime fin = parserDateOuDefaut(finParam, LocalDateTime.now(ZoneOffset.UTC));
         LocalDateTime debut = parserDateOuDefaut(debutParam, fin.minusMinutes(FENETRE_PAR_DEFAUT_MINUTES));
