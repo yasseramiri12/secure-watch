@@ -18,12 +18,16 @@ import java.time.LocalDateTime;
 import java.util.Base64;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -50,10 +54,13 @@ class GraylogClientTest {
 
     @Test
     @SuppressWarnings("unchecked")
-    void shouldSendVerifiedGraylog72MethodEndpointHeadersAndJsonContract() {
+    void shouldSendHttp11WithoutH2cUpgradeAndValidGraylog72JsonContract() {
         AtomicReference<String> authHeader = new AtomicReference<>();
         AtomicReference<String> xRequestedBy = new AtomicReference<>();
         AtomicReference<String> contentType = new AtomicReference<>();
+        AtomicReference<String> upgradeHeader = new AtomicReference<>();
+        AtomicReference<String> http2SettingsHeader = new AtomicReference<>();
+        AtomicReference<String> protocol = new AtomicReference<>();
         AtomicReference<String> requestMethod = new AtomicReference<>();
         AtomicReference<String> requestPath = new AtomicReference<>();
         AtomicReference<String> requestBody = new AtomicReference<>();
@@ -62,6 +69,9 @@ class GraylogClientTest {
             authHeader.set(exchange.getRequestHeaders().getFirst("Authorization"));
             xRequestedBy.set(exchange.getRequestHeaders().getFirst("X-Requested-By"));
             contentType.set(exchange.getRequestHeaders().getFirst("Content-Type"));
+            upgradeHeader.set(exchange.getRequestHeaders().getFirst("Upgrade"));
+            http2SettingsHeader.set(exchange.getRequestHeaders().getFirst("HTTP2-Settings"));
+            protocol.set(exchange.getProtocol());
             requestMethod.set(exchange.getRequestMethod());
             requestPath.set(exchange.getRequestURI().getPath());
             requestBody.set(new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8));
@@ -81,6 +91,9 @@ class GraylogClientTest {
                 .encodeToString((TEST_TOKEN + ":token").getBytes(StandardCharsets.UTF_8));
         assertEquals("POST", requestMethod.get());
         assertEquals("/api/views/search/sync", requestPath.get());
+        assertEquals("HTTP/1.1", protocol.get());
+        assertNull(upgradeHeader.get());
+        assertNull(http2SettingsHeader.get());
         assertEquals(expectedBasic, authHeader.get());
         assertEquals("SecureWatch", xRequestedBy.get());
         assertEquals("application/json", contentType.get());
@@ -127,6 +140,29 @@ class GraylogClientTest {
         Map<String, Object> sort0 = (Map<String, Object>) sortList.get(0);
         assertEquals("timestamp", sort0.get("field"));
         assertEquals("DESC", sort0.get("order"));
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void shouldSafelyEscapeSpecialCharactersInQueryPayload() {
+        String requeteSpeciale = "message:\"Failed password\" AND path:\\var\\log\\auth.log AND café\tOK\nline2";
+        LocalDateTime debut = LocalDateTime.of(2026, 12, 16, 19, 0, 0);
+        LocalDateTime fin = LocalDateTime.of(2026, 12, 16, 19, 10, 0);
+
+        String json = GraylogClient.construirePayloadViewsSearch(
+                requeteSpeciale, TEST_STREAM_ID, debut, fin, 5, 50, true);
+
+        Map<String, Object> parsed = GraylogJsonParser.parseObject(json);
+        List<Object> queries = (List<Object>) parsed.get("queries");
+        Map<String, Object> q0 = (Map<String, Object>) queries.get(0);
+        Map<String, Object> queryBlock = (Map<String, Object>) q0.get("query");
+        assertEquals(requeteSpeciale, queryBlock.get("query_string"));
+
+        List<Object> searchTypes = (List<Object>) q0.get("search_types");
+        Map<String, Object> st0 = (Map<String, Object>) searchTypes.get(0);
+        List<Object> sort = (List<Object>) st0.get("sort");
+        Map<String, Object> sort0 = (Map<String, Object>) sort.get(0);
+        assertEquals("ASC", sort0.get("order"));
     }
 
     @Test
@@ -273,7 +309,6 @@ class GraylogClientTest {
         assertThrows(GraylogException.class, () ->
                 unreachableClient.rechercherPageMessages("*", TEST_STREAM_ID, debut, fin, 0, 10, true));
 
-        // Test request timeout
         mockServer.createContext("/api/views/search/sync", exchange -> {
             try {
                 Thread.sleep(600);
@@ -292,6 +327,47 @@ class GraylogClientTest {
         GraylogException timeoutEx = assertThrows(GraylogException.class, () ->
                 timeoutClient.rechercherPageMessages("*", TEST_STREAM_ID, debut, fin, 0, 10, true));
         assertTrue(timeoutEx.getMessage().toLowerCase().contains("délai"));
+    }
+
+    @Test
+    void shouldHandleRequestInterruptionAndPreserveInterruptFlag() throws InterruptedException {
+        CountDownLatch requestReachedServer = new CountDownLatch(1);
+        CountDownLatch releaseServer = new CountDownLatch(1);
+        mockServer.createContext("/api/views/search/sync", exchange -> {
+            requestReachedServer.countDown();
+            try {
+                releaseServer.await(2, TimeUnit.SECONDS);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+            repondreJson(exchange, 200, construireReponseViews(List.of(), 0));
+        });
+        mockServer.start();
+
+        GraylogClient client = new GraylogClient(creerConfig(baseUrl, TEST_TOKEN, 10));
+        LocalDateTime debut = LocalDateTime.of(2026, 12, 16, 19, 0, 0);
+        LocalDateTime fin = LocalDateTime.of(2026, 12, 16, 19, 5, 0);
+
+        AtomicBoolean interruptedFlagPreserved = new AtomicBoolean(false);
+        AtomicReference<Throwable> thrown = new AtomicReference<>();
+
+        Thread worker = new Thread(() -> {
+            try {
+                client.rechercherPageMessages("*", TEST_STREAM_ID, debut, fin, 0, 10, true);
+            } catch (Throwable t) {
+                thrown.set(t);
+                interruptedFlagPreserved.set(Thread.currentThread().isInterrupted());
+            }
+        });
+        worker.start();
+        assertTrue(requestReachedServer.await(2, TimeUnit.SECONDS));
+        worker.interrupt();
+        worker.join(3_000);
+        releaseServer.countDown();
+
+        assertTrue(thrown.get() instanceof GraylogException);
+        assertTrue(thrown.get().getMessage().toLowerCase().contains("interrompue"));
+        assertTrue(interruptedFlagPreserved.get());
     }
 
     @Test

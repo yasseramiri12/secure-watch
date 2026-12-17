@@ -38,6 +38,47 @@ public final class GraylogJsonParser {
         return resultat;
     }
 
+    public static String toJson(Object valeur) {
+        StringBuilder sb = new StringBuilder();
+        ecrireJson(valeur, sb);
+        return sb.toString();
+    }
+
+    private static void ecrireJson(Object valeur, StringBuilder sb) {
+        if (valeur == null) {
+            sb.append("null");
+        } else if (valeur instanceof String texte) {
+            sb.append('"').append(escapeJson(texte)).append('"');
+        } else if (valeur instanceof Number || valeur instanceof Boolean) {
+            sb.append(valeur);
+        } else if (valeur instanceof Map<?, ?> map) {
+            sb.append('{');
+            boolean premier = true;
+            for (Map.Entry<?, ?> entree : map.entrySet()) {
+                if (!premier) {
+                    sb.append(',');
+                }
+                premier = false;
+                sb.append('"').append(escapeJson(String.valueOf(entree.getKey()))).append("\":");
+                ecrireJson(entree.getValue(), sb);
+            }
+            sb.append('}');
+        } else if (valeur instanceof Iterable<?> iterable) {
+            sb.append('[');
+            boolean premier = true;
+            for (Object element : iterable) {
+                if (!premier) {
+                    sb.append(',');
+                }
+                premier = false;
+                ecrireJson(element, sb);
+            }
+            sb.append(']');
+        } else {
+            sb.append('"').append(escapeJson(String.valueOf(valeur))).append('"');
+        }
+    }
+
     public static String escapeJson(String valeur) {
         if (valeur == null) {
             return "";

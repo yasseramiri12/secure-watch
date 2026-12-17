@@ -1,9 +1,12 @@
 package com.securewatch.securewatch.repository;
 
+import com.securewatch.securewatch.entity.AttributionPermission;
 import com.securewatch.securewatch.entity.Role;
 import jakarta.enterprise.context.ApplicationScoped;
+import jakarta.persistence.EntityGraph;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
+import jakarta.persistence.Subgraph;
 import jakarta.transaction.Transactional;
 
 import java.util.List;
@@ -61,11 +64,14 @@ public class RoleRepository {
 
     public Optional<Role> trouverAvecPermissionsParId(Long id){
         Objects.requireNonNull(id, "L'identifiant est obligatoire.");
-        return entityManager.createQuery("SELECT DISTINCT r FROM Role r "
-                        + "LEFT JOIN FETCH r.attributionPermissions ap "
-                        + "LEFT JOIN FETCH ap.permission "
-                        + "WHERE r.id = :id", Role.class)
+        EntityGraph<Role> graph = entityManager.createEntityGraph(Role.class);
+        Subgraph<AttributionPermission> sousGraphePermissions =
+                graph.addSubgraph("attributionPermissions", AttributionPermission.class);
+        sousGraphePermissions.addAttributeNodes("permission");
+
+        return entityManager.createQuery("SELECT r FROM Role r WHERE r.id = :id", Role.class)
                 .setParameter("id", id)
+                .setHint("jakarta.persistence.loadgraph", graph)
                 .getResultList()
                 .stream()
                 .findFirst();

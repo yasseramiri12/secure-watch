@@ -17,7 +17,9 @@ import jakarta.ws.rs.Produces;
 import jakarta.ws.rs.QueryParam;
 import jakarta.ws.rs.core.MediaType;
 
+import java.time.Instant;
 import java.time.LocalDateTime;
+import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.time.format.DateTimeParseException;
 import java.util.List;
@@ -72,10 +74,19 @@ public class LogResource {
         if (valeur == null || valeur.isBlank()) {
             return defaut;
         }
+        String texte = valeur.trim();
         try {
-            return LocalDateTime.parse(valeur.trim());
-        } catch (DateTimeParseException e) {
-            throw new IllegalArgumentException("Format de date invalide (ISO-8601 attendu).");
+            return LocalDateTime.ofInstant(Instant.parse(texte), ZoneOffset.UTC);
+        } catch (DateTimeParseException e1) {
+            try {
+                return OffsetDateTime.parse(texte).withOffsetSameInstant(ZoneOffset.UTC).toLocalDateTime();
+            } catch (DateTimeParseException e2) {
+                try {
+                    return LocalDateTime.parse(texte);
+                } catch (DateTimeParseException e3) {
+                    throw new IllegalArgumentException("Format de date invalide (ISO-8601 attendu).");
+                }
+            }
         }
     }
 }

@@ -2,6 +2,7 @@ package com.securewatch.securewatch.service;
 
 import com.securewatch.securewatch.integration.GraylogConfiguration;
 import jakarta.annotation.PostConstruct;
+import jakarta.annotation.PreDestroy;
 import jakarta.annotation.Resource;
 import jakarta.ejb.Singleton;
 import jakarta.ejb.Startup;
@@ -49,6 +50,17 @@ public class GraylogPollingScheduler {
         LOGGER.log(Level.INFO,
                 "Collecte périodique Graylog planifiée toutes les {0} secondes.",
                 configuration.getPollIntervalSeconds());
+    }
+
+    @PreDestroy
+    public void arreterPlanification() {
+        if (timerService == null) {
+            return;
+        }
+        for (Timer timer : timerService.getTimers()) {
+            timer.cancel();
+        }
+        LOGGER.info("Collecte périodique Graylog arrêtée proprement.");
     }
 
     @Timeout

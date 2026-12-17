@@ -25,6 +25,7 @@ import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.Base64;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -160,45 +161,72 @@ public class GraylogClient {
         String jeton = configuration.getApiToken();
         String basicCredentials = Base64.getEncoder()
                 .encodeToString((jeton + ":token").getBytes(StandardCharsets.UTF_8));
+        byte[] payloadBytes = payloadJson.getBytes(StandardCharsets.UTF_8);
+        int payloadSize = payloadBytes.length;
 
         HttpRequest request = HttpRequest.newBuilder()
                 .uri(uri)
+                .version(HttpClient.Version.HTTP_1_1)
                 .timeout(Duration.ofMillis(configuration.getRequestTimeoutMs()))
                 .header("Authorization", "Basic " + basicCredentials)
                 .header(HEADER_X_REQUESTED_BY, VALEUR_X_REQUESTED_BY)
                 .header("Content-Type", "application/json")
                 .header("Accept", "application/json")
-                .POST(HttpRequest.BodyPublishers.ofString(payloadJson, StandardCharsets.UTF_8))
+                .POST(HttpRequest.BodyPublishers.ofByteArray(payloadBytes))
                 .build();
 
+        long debutNs = System.nanoTime();
         try {
             HttpResponse<String> response = httpClient.send(
                     request, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+            long dureeMs = Duration.ofNanos(System.nanoTime() - debutNs).toMillis();
             int statut = response.statusCode();
+            String body = response.body();
+            int responseSize = body == null ? 0 : body.getBytes(StandardCharsets.UTF_8).length;
+
             if (statut == 401 || statut == 403) {
-                String details = formaterCorpsErreur(response.body(), jeton);
+                String details = formaterCorpsErreur(body, jeton);
                 LOGGER.log(Level.WARNING,
-                        "Authentification Graylog refusée (HTTP {0} sur {1}) : {2}",
-                        new Object[]{statut, ENDPOINT_VIEWS_SEARCH_SYNC, details});
+                        "Graylog HTTP {0} sur {1} en {2} ms (payload={3} o, reponse={4} o, erreur=AuthError) : {5}",
+                        new Object[]{statut, ENDPOINT_VIEWS_SEARCH_SYNC, dureeMs, payloadSize, responseSize, details});
                 throw new GraylogException("Authentification Graylog refusée (HTTP " + statut
                         + " sur " + ENDPOINT_VIEWS_SEARCH_SYNC + ") : " + details);
             }
             if (statut < 200 || statut >= 300) {
-                String details = formaterCorpsErreur(response.body(), jeton);
+                String details = formaterCorpsErreur(body, jeton);
                 LOGGER.log(Level.WARNING,
-                        "Erreur HTTP Graylog (HTTP {0} sur {1}) : {2}",
-                        new Object[]{statut, ENDPOINT_VIEWS_SEARCH_SYNC, details});
+                        "Graylog HTTP {0} sur {1} en {2} ms (payload={3} o, reponse={4} o, erreur=HttpStatusError) : {5}",
+                        new Object[]{statut, ENDPOINT_VIEWS_SEARCH_SYNC, dureeMs, payloadSize, responseSize, details});
                 throw new GraylogException("Erreur de communication avec Graylog (HTTP " + statut
                         + " sur " + ENDPOINT_VIEWS_SEARCH_SYNC + ") : " + details);
             }
-            return response.body();
+
+            LOGGER.log(Level.FINE,
+                    "Graylog HTTP {0} sur {1} en {2} ms (payload={3} o, reponse={4} o)",
+                    new Object[]{statut, ENDPOINT_VIEWS_SEARCH_SYNC, dureeMs, payloadSize, responseSize});
+            return body;
         } catch (HttpTimeoutException e) {
-            throw new GraylogException("Délai d'attente dépassé lors de la requête vers Graylog.", e);
+            long dureeMs = Duration.ofNanos(System.nanoTime() - debutNs).toMillis();
+            LOGGER.log(Level.WARNING,
+                    "Timeout Graylog sur {0} après {1} ms (payload={2} o, erreur={3})",
+                    new Object[]{ENDPOINT_VIEWS_SEARCH_SYNC, dureeMs, payloadSize, e.getClass().getSimpleName()});
+            throw new GraylogException("Délai d'attente dépassé lors de la requête vers Graylog ("
+                    + dureeMs + " ms sur " + ENDPOINT_VIEWS_SEARCH_SYNC + ").", e);
         } catch (InterruptedException e) {
+            long dureeMs = Duration.ofNanos(System.nanoTime() - debutNs).toMillis();
             Thread.currentThread().interrupt();
-            throw new GraylogException("Requête vers Graylog interrompue.", e);
+            LOGGER.log(Level.WARNING,
+                    "Requête Graylog interrompue sur {0} après {1} ms (payload={2} o, erreur={3})",
+                    new Object[]{ENDPOINT_VIEWS_SEARCH_SYNC, dureeMs, payloadSize, e.getClass().getSimpleName()});
+            throw new GraylogException("Requête vers Graylog interrompue ("
+                    + ENDPOINT_VIEWS_SEARCH_SYNC + ").", e);
         } catch (IOException e) {
-            throw new GraylogException("Impossible de joindre le serveur Graylog.", e);
+            long dureeMs = Duration.ofNanos(System.nanoTime() - debutNs).toMillis();
+            LOGGER.log(Level.WARNING,
+                    "Erreur réseau Graylog sur {0} après {1} ms (payload={2} o, erreur={3})",
+                    new Object[]{ENDPOINT_VIEWS_SEARCH_SYNC, dureeMs, payloadSize, e.getClass().getSimpleName()});
+            throw new GraylogException("Impossible de joindre le serveur Graylog ("
+                    + e.getClass().getSimpleName() + " sur " + ENDPOINT_VIEWS_SEARCH_SYNC + ").", e);
         }
     }
 
@@ -210,30 +238,50 @@ public class GraylogClient {
         String toIso = fin.atOffset(ZoneOffset.UTC).format(FORMAT_TIMERANGE_UTC);
         String order = triAscendant ? "ASC" : "DESC";
 
-        StringBuilder sb = new StringBuilder(512);
-        sb.append("{\"queries\":[{");
-        sb.append("\"id\":\"").append(QUERY_ID).append("\",");
-        sb.append("\"query\":{\"type\":\"elasticsearch\",\"query_string\":\"")
-                .append(GraylogJsonParser.escapeJson(queryString)).append("\"},");
-        sb.append("\"timerange\":{\"type\":\"absolute\",\"from\":\"")
-                .append(fromIso).append("\",\"to\":\"").append(toIso).append("\"},");
+        Map<String, Object> queryObject = new LinkedHashMap<>();
+        queryObject.put("type", "elasticsearch");
+        queryObject.put("query_string", queryString);
+
+        Map<String, Object> timerange = new LinkedHashMap<>();
+        timerange.put("type", "absolute");
+        timerange.put("from", fromIso);
+        timerange.put("to", toIso);
+
+        Map<String, Object> sortEntry = new LinkedHashMap<>();
+        sortEntry.put("field", "timestamp");
+        sortEntry.put("order", order);
+
+        Map<String, Object> searchType = new LinkedHashMap<>();
+        searchType.put("id", SEARCH_TYPE_ID);
+        searchType.put("type", "messages");
+        searchType.put("limit", limit);
+        searchType.put("offset", offset);
+        searchType.put("sort", List.of(sortEntry));
+
+        Map<String, Object> querySpec = new LinkedHashMap<>();
+        querySpec.put("id", QUERY_ID);
+        querySpec.put("query", queryObject);
+        querySpec.put("timerange", timerange);
 
         if (streamId != null && !streamId.isBlank()) {
-            sb.append("\"filter\":{\"type\":\"or\",\"filters\":[{")
-                    .append("\"type\":\"stream\",")
-                    .append("\"id\":\"").append(GraylogJsonParser.escapeJson(streamId.trim())).append("\"")
-                    .append("}]},");
+            Map<String, Object> streamFilter = new LinkedHashMap<>();
+            streamFilter.put("type", "stream");
+            streamFilter.put("id", streamId.trim());
+
+            Map<String, Object> orFilter = new LinkedHashMap<>();
+            orFilter.put("type", "or");
+            orFilter.put("filters", List.of(streamFilter));
+
+            querySpec.put("filter", orFilter);
         }
 
-        sb.append("\"search_types\":[{")
-                .append("\"id\":\"").append(SEARCH_TYPE_ID).append("\",")
-                .append("\"type\":\"messages\",")
-                .append("\"limit\":").append(limit).append(",")
-                .append("\"offset\":").append(offset).append(",")
-                .append("\"sort\":[{\"field\":\"timestamp\",\"order\":\"").append(order).append("\"}]")
-                .append("}]");
-        sb.append("}],\"parameters\":[]}");
-        return sb.toString();
+        querySpec.put("search_types", List.of(searchType));
+
+        Map<String, Object> racine = new LinkedHashMap<>();
+        racine.put("queries", List.of(querySpec));
+        racine.put("parameters", List.of());
+
+        return GraylogJsonParser.toJson(racine);
     }
 
     private static String formaterCorpsErreur(String corps, String secretAMasquer) {
@@ -516,8 +564,10 @@ public class GraylogClient {
         return valeur.replace("\\", "\\\\").replace("\"", "\\\"");
     }
 
+    // Force HTTP/1.1 pour éviter les en-têtes "Upgrade: h2c" sur HTTP en clair avec Grizzly/Jersey.
     private static HttpClient creerHttpClient(GraylogConfiguration config) {
         return HttpClient.newBuilder()
+                .version(HttpClient.Version.HTTP_1_1)
                 .connectTimeout(Duration.ofMillis(config.getConnectTimeoutMs()))
                 .build();
     }

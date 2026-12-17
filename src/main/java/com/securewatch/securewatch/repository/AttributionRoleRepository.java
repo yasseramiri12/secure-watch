@@ -53,8 +53,8 @@ public class AttributionRoleRepository {
     public List<AttributionRole> trouverParUtilisateur(Long utilisateurId) {
         Objects.requireNonNull(utilisateurId, "L'identifiant de l'utilisateur est obligatoire.");
         return entityManager.createQuery(
-                        "SELECT ar FROM AttributionRole ar JOIN FETCH ar.role r "
-                                + "WHERE ar.utilisateur.id = :utilisateurId ORDER BY r.code",
+                        "SELECT ar FROM AttributionRole ar JOIN FETCH ar.role "
+                                + "WHERE ar.utilisateur.id = :utilisateurId ORDER BY ar.role.code",
                         AttributionRole.class)
                 .setParameter("utilisateurId", utilisateurId)
                 .getResultList();
