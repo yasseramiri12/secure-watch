@@ -1,0 +1,123 @@
+<sw-page-header title="Mon profil" icon="account_circle" subtitle="Informations du compte, rôles, permissions effectives et sécurité." />
+
+@if (user(); as u) {
+  <div class="layout">
+    <div class="col">
+      <!-- Identity -->
+      <section class="sw-card identity">
+        <div class="id-head">
+          <sw-avatar [name]="fullName()" [size]="64" />
+          <div class="id-main">
+            <h2>{{ fullName() }}</h2>
+            <span class="sw-mono sw-muted">{{ u.nomUtilisateur }}</span>
+            <div class="roles">@for (r of u.roles; track r) { <span class="role">{{ r }}</span> }</div>
+          </div>
+          @if (canEditProfile() && !editing()) {
+            <button mat-stroked-button (click)="startEdit()"><mat-icon>edit</mat-icon> Modifier</button>
+          }
+        </div>
+
+        @if (editing()) {
+          <form class="sw-card-body edit" [formGroup]="profileForm" (ngSubmit)="saveProfile()">
+            @if (profileError()) { <div class="sw-banner error" role="alert"><mat-icon>error</mat-icon><span>{{ profileError() }}</span></div> }
+            <div class="sw-form-grid">
+              <mat-form-field>
+                <mat-label>Prénom</mat-label><input matInput formControlName="prenom" required autocomplete="given-name" />
+                @if (profileForm.controls.prenom.hasError('required')) { <mat-error>Le prénom est obligatoire.</mat-error> }
+              </mat-form-field>
+              <mat-form-field>
+                <mat-label>Nom</mat-label><input matInput formControlName="nom" required autocomplete="family-name" />
+                @if (profileForm.controls.nom.hasError('required')) { <mat-error>Le nom est obligatoire.</mat-error> }
+              </mat-form-field>
+              <mat-form-field class="sw-span-all">
+                <mat-label>Adresse e-mail</mat-label><input matInput type="email" formControlName="email" required autocomplete="email" />
+                @if (profileForm.controls.email.hasError('required')) { <mat-error>L’adresse e-mail est obligatoire.</mat-error> }
+                @else if (profileForm.controls.email.hasError('email')) { <mat-error>Adresse e-mail invalide.</mat-error> }
+              </mat-form-field>
+            </div>
+            <div class="form-actions">
+              <button mat-button type="button" (click)="editing.set(false)">Annuler</button>
+              <button mat-flat-button type="submit" [disabled]="profileForm.invalid || profileForm.pristine || savingProfile()">
+                @if (savingProfile()) { <mat-spinner diameter="16" /> } Enregistrer
+              </button>
+            </div>
+          </form>
+        } @else {
+          <dl class="sw-card-body meta">
+            <dt>Adresse e-mail</dt><dd>{{ u.email }}</dd>
+            <dt>Statut</dt><dd><span class="state" [class.on]="u.actif"><i></i>{{ u.actif ? 'Compte actif' : 'Compte désactivé' }}</span></dd>
+            <dt>Dernière connexion</dt>
+            <dd>@if (u.derniereConnexion) { {{ u.derniereConnexion | serverDate }} <span class="sw-muted">({{ u.derniereConnexion | ago: refresh.now() }})</span> } @else { — }</dd>
+          </dl>
+          @if (!canEditProfile()) {
+            <p class="hint sw-muted"><mat-icon>info</mat-icon>La modification du profil est réservée aux comptes disposant de la permission USER_UPDATE. Contactez un administrateur.</p>
+          }
+        }
+      </section>
+
+      <!-- Password -->
+      <section class="sw-card" id="mot-de-passe">
+        <header class="sw-card-header"><h2><mat-icon>password</mat-icon>Changer le mot de passe</h2></header>
+        <form class="sw-card-body pwd" [formGroup]="pwdForm" (ngSubmit)="changePassword()">
+          @if (pwdError()) { <div class="sw-banner error" role="alert"><mat-icon>error</mat-icon><span>{{ pwdError() }}</span></div> }
+          <mat-form-field>
+            <mat-label>Mot de passe actuel</mat-label>
+            <input matInput [type]="showPwd() ? 'text' : 'password'" formControlName="ancienMotDePasse" autocomplete="current-password" required />
+            @if (pwdForm.controls.ancienMotDePasse.hasError('required')) { <mat-error>Obligatoire.</mat-error> }
+            @if (pwdForm.controls.ancienMotDePasse.hasError('wrong')) { <mat-error>Mot de passe actuel incorrect.</mat-error> }
+          </mat-form-field>
+          <mat-form-field>
+            <mat-label>Nouveau mot de passe</mat-label>
+            <input matInput [type]="showPwd() ? 'text' : 'password'" formControlName="nouveauMotDePasse" autocomplete="new-password" required [attr.maxlength]="max" />
+            <button mat-icon-button matSuffix type="button" (click)="showPwd.set(!showPwd())" [attr.aria-label]="showPwd() ? 'Masquer' : 'Afficher'">
+              <mat-icon>{{ showPwd() ? 'visibility_off' : 'visibility' }}</mat-icon>
+            </button>
+            <mat-hint>{{ min }} à {{ max }} caractères</mat-hint>
+            <mat-hint align="end">{{ pwdLength() }} / {{ max }}</mat-hint>
+            @if (pwdForm.controls.nouveauMotDePasse.hasError('required')) { <mat-error>Obligatoire.</mat-error> }
+            @else if (pwdForm.controls.nouveauMotDePasse.hasError('passwordTooShort')) { <mat-error>Au moins {{ min }} caractères ({{ pwdLength() }} actuellement).</mat-error> }
+            @else if (pwdForm.controls.nouveauMotDePasse.hasError('passwordTooLong')) { <mat-error>{{ max }} caractères maximum.</mat-error> }
+            @else if (pwdForm.controls.nouveauMotDePasse.hasError('passwordBlank')) { <mat-error>Le mot de passe ne peut pas être composé uniquement d’espaces.</mat-error> }
+          </mat-form-field>
+          <div class="strength" [attr.data-level]="strength()" aria-live="polite">
+            <div class="bars">@for (i of [1, 2, 3, 4]; track i) { <span [class.on]="strength() >= i"></span> }</div>
+            <span class="sw-muted">Robustesse : <strong>{{ pwdLength() ? strengthLabel() : '—' }}</strong></span>
+          </div>
+          @if (pwdForm.hasError('sameAsCurrent')) { <p class="inline-err"><mat-icon>error</mat-icon>Le nouveau mot de passe doit être différent de l’actuel.</p> }
+          <mat-form-field>
+            <mat-label>Confirmer le nouveau mot de passe</mat-label>
+            <input matInput [type]="showPwd() ? 'text' : 'password'" formControlName="confirmation" autocomplete="new-password" required />
+            @if (pwdForm.controls.confirmation.hasError('required')) { <mat-error>Obligatoire.</mat-error> }
+          </mat-form-field>
+          @if (pwdForm.hasError('mismatch') && pwdForm.controls.confirmation.dirty) {
+            <p class="inline-err"><mat-icon>error</mat-icon>Les deux mots de passe ne correspondent pas.</p>
+          }
+          <div class="form-actions">
+            <button mat-flat-button type="submit" [disabled]="pwdForm.invalid || savingPwd()">
+              @if (savingPwd()) { <mat-spinner diameter="16" /> } <mat-icon>lock_reset</mat-icon> Mettre à jour le mot de passe
+            </button>
+          </div>
+        </form>
+      </section>
+    </div>
+
+    <!-- Permissions -->
+    <section class="sw-card perms">
+      <header class="sw-card-header">
+        <h2><mat-icon>verified_user</mat-icon>Permissions effectives</h2>
+        <span class="sw-muted sw-tabular">{{ auth.permissions().size }}</span>
+      </header>
+      <div class="sw-card-body">
+        <p class="sw-muted small">Union des permissions de vos rôles, telle que calculée par le serveur.</p>
+        @for (g of permissionGroups(); track g.categorie) {
+          <div class="group">
+            <h3><mat-icon>{{ g.icon }}</mat-icon>{{ g.label }}</h3>
+            <div class="codes">@for (c of g.items; track c) { <code>{{ c }}</code> }</div>
+          </div>
+        } @empty {
+          <p class="sw-muted">Aucune permission.</p>
+        }
+      </div>
+    </section>
+  </div>
+}

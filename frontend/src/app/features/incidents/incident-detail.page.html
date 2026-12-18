@@ -1,0 +1,232 @@
+@if (incident.error(); as err) {
+  <sw-empty-state tone="error" icon="search_off" [title]="isNotFound(err) ? 'Incident introuvable' : 'Chargement impossible'"
+                  [message]="isNotFound(err) ? 'L’incident #' + id() + ' n’existe pas.' : 'Le serveur n’a pas répondu correctement.'">
+    <a mat-stroked-button routerLink="/incidents"><mat-icon>arrow_back</mat-icon> Retour aux incidents</a>
+  </sw-empty-state>
+} @else if (incident.value(); as i) {
+  <!-- Header -->
+  <header class="head sw-card" [class.is-closed]="closed()">
+    @if (busy()) { <mat-progress-bar mode="indeterminate" class="head-progress" /> }
+    <div class="head-main">
+      <div class="head-ref">
+        <span class="sw-mono ref">{{ i.reference }}</span><sw-copy [value]="i.reference" what="Référence" />
+        <sw-badge [value]="i.statut" /><sw-badge [value]="i.priorite" />
+      </div>
+      <h1>{{ i.titre }}</h1>
+      <div class="head-meta">
+        <span><mat-icon>schedule</mat-icon>Ouvert {{ i.dateCreation | ago: refresh.now() }}
+          <span class="sw-muted">({{ i.dateCreation | serverDate: 'local' : 'dd/MM/yyyy HH:mm' }})</span></span>
+        @if (i.alerteId) {
+          <a [routerLink]="['/alertes', i.alerteId]"><mat-icon>notifications_active</mat-icon>Alerte source #{{ i.alerteId }}</a>
+        }
+        <span class="who">
+          @if (i.assigneANomUtilisateur) { <sw-avatar [name]="i.assigneANomUtilisateur" [size]="20" />{{ i.assigneANomUtilisateur }} }
+          @else { <mat-icon>person_off</mat-icon>Non assigné }
+        </span>
+      </div>
+    </div>
+    <a mat-stroked-button routerLink="/incidents" class="back"><mat-icon>arrow_back</mat-icon> Incidents</a>
+  </header>
+
+  @if (closed()) {
+    <div class="sw-banner info closed-banner" role="status">
+      <mat-icon>lock</mat-icon>
+      <span>Incident clôturé {{ i.dateCloture ? 'le ' + (i.dateCloture | serverDate) : '' }}. Il est désormais en lecture seule.</span>
+    </div>
+  }
+
+  <!-- Action bar -->
+  @if (!closed() && (auth.has(P.INCIDENT_UPDATE) || auth.has(P.INCIDENT_ASSIGN) || auth.has(P.INCIDENT_CLOSE))) {
+    <section class="actions sw-card" aria-label="Actions sur l’incident">
+      @if (canUpdate()) {
+        <mat-form-field subscriptSizing="dynamic">
+          <mat-label>Statut</mat-label>
+          <mat-select [value]="statutModel()" (valueChange)="setStatus($event)" [disabled]="busy()">
+            @for (s of statuts; track s) { <mat-option [value]="s"><sw-badge [value]="s" /></mat-option> }
+          </mat-select>
+        </mat-form-field>
+        <mat-form-field subscriptSizing="dynamic">
+          <mat-label>Priorité</mat-label>
+          <mat-select [value]="prioriteModel()" (valueChange)="setPriority($event)" [disabled]="busy()">
+            @for (p of priorites; track p) { <mat-option [value]="p"><sw-badge [value]="p" /></mat-option> }
+          </mat-select>
+        </mat-form-field>
+      }
+      @if (canPickAssignee()) {
+        <mat-form-field subscriptSizing="dynamic" class="assignee">
+          <mat-label>Assigné à</mat-label>
+          <mat-select [value]="assigneModel()" (valueChange)="assign($event)" [disabled]="busy()" placeholder="Non assigné">
+            <mat-select-trigger>{{ assigneeName() }}</mat-select-trigger>
+            @for (u of activeUsers(); track u.id) {
+              <mat-option [value]="u.id"><span class="opt-user"><sw-avatar [name]="u.nomUtilisateur" [size]="20" />{{ u.nomUtilisateur }}
+                <span class="sw-muted">{{ u.roles.join(', ') }}</span></span></mat-option>
+            }
+          </mat-select>
+        </mat-form-field>
+      }
+      @if (canAssign() && !assignedToMe()) {
+        <button mat-stroked-button (click)="assignToMe()" [disabled]="busy()"><mat-icon>person_add</mat-icon> M’assigner</button>
+      }
+      <span class="sw-grow"></span>
+      @if (canClose()) {
+        <button mat-flat-button class="sw-danger-btn" (click)="close()" [disabled]="busy()"><mat-icon>lock</mat-icon> Clôturer</button>
+      }
+    </section>
+  }
+
+  <div class="layout">
+    <!-- Main column -->
+    <div class="col">
+      @if (i.description) {
+        <section class="sw-card">
+          <header class="sw-card-header"><h2><mat-icon>description</mat-icon>Description</h2></header>
+          <div class="sw-card-body"><p class="desc">{{ i.description }}</p></div>
+        </section>
+      }
+
+      <section class="sw-card thread">
+        <header class="sw-card-header">
+          <h2><mat-icon>forum</mat-icon>Fil d’investigation <span class="count sw-tabular">{{ comments.value()?.length ?? 0 }}</span></h2>
+        </header>
+        <div class="messages" aria-live="polite">
+          @if (comments.error()) {
+            <sw-empty-state compact tone="error" icon="error" title="Commentaires indisponibles" />
+          } @else if (comments.hasValue()) {
+            @for (c of comments.value(); track c.id) {
+              <article class="msg" [class.mine]="isMine(c.auteurId)">
+                <sw-avatar [name]="c.auteurNomUtilisateur" [size]="32" />
+                <div class="bubble">
+                  <header>
+                    <strong>{{ isMine(c.auteurId) ? 'Vous' : c.auteurNomUtilisateur }}</strong>
+                    <time [matTooltip]="c.dateCreation | serverDate">{{ c.dateCreation | ago: refresh.now() }}</time>
+                  </header>
+                  <p>{{ c.contenu }}</p>
+                </div>
+              </article>
+            } @empty {
+              <sw-empty-state compact icon="chat_bubble_outline" title="Aucun commentaire"
+                              [message]="canComment() ? 'Consignez vos constats, hypothèses et actions de remédiation.' : ''" />
+            }
+          } @else {
+            <sw-skeleton variant="block" [rows]="3" [cols]="2" [height]="44" />
+          }
+        </div>
+
+        @if (canComment()) {
+          <form class="composer" [formGroup]="commentForm" (ngSubmit)="addComment()">
+            <sw-avatar [name]="auth.user()?.nomUtilisateur" [size]="32" />
+            <mat-form-field subscriptSizing="dynamic" class="composer-field">
+              <mat-label>Ajouter un commentaire</mat-label>
+              <textarea matInput formControlName="contenu" rows="3" (keydown)="onComposerKey($event)"
+                        [attr.maxlength]="commentMax" placeholder="Constat, action menée, prochaine étape…"></textarea>
+              <mat-hint>Ctrl + Entrée pour envoyer</mat-hint>
+              <mat-hint align="end" [class.over]="commentLength() > commentMax">{{ commentLength() }} / {{ commentMax }}</mat-hint>
+            </mat-form-field>
+            <button mat-flat-button type="submit" [disabled]="busy() || !commentForm.getRawValue().contenu.trim()">
+              <mat-icon>send</mat-icon> Envoyer
+            </button>
+          </form>
+        } @else if (closed()) {
+          <p class="composer-off sw-muted"><mat-icon>lock</mat-icon> Les commentaires sont fermés sur un incident clôturé.</p>
+        }
+      </section>
+    </div>
+
+    <!-- Side column -->
+    <aside class="col side">
+      @if (i.alerteId && auth.has(P.ALERT_READ)) {
+        <section class="sw-card">
+          <header class="sw-card-header">
+            <h2><mat-icon>notifications_active</mat-icon>Alerte source</h2>
+            <a [routerLink]="['/alertes', i.alerteId]">Ouvrir</a>
+          </header>
+          <div class="sw-card-body">
+            @if (alerte.value(); as a) {
+              <div class="src-title"><sw-badge [value]="a.severite" /><span class="sw-cell-title">{{ a.titre }}</span></div>
+              <dl class="meta">
+                <dt>Système</dt><dd class="sw-mono">{{ a.systemeNom ?? '—' }}</dd>
+                <dt>Règle</dt><dd>{{ a.regleNom ?? '—' }}</dd>
+                <dt>Événements</dt><dd class="sw-tabular">{{ a.nombreEvenements }}</dd>
+                <dt>Générée</dt><dd>{{ a.dateGeneration | serverDate }}</dd>
+              </dl>
+              @if (a.identifiantsLogsGraylog.length) {
+                <h3 class="sw-section-title ids-title">Événements Graylog</h3>
+                <ul class="ids">
+                  @for (gid of a.identifiantsLogsGraylog.slice(0, 8); track gid) {
+                    <li>
+                      @if (auth.has(P.LOG_READ)) {
+                        <button type="button" class="gid sw-mono" (click)="inspect(gid)" matTooltip="Inspecter l’événement">{{ gid }}</button>
+                      } @else { <span class="gid sw-mono">{{ gid }}</span> }
+                      <sw-copy [value]="gid" what="Identifiant Graylog" />
+                    </li>
+                  }
+                </ul>
+                @if (a.identifiantsLogsGraylog.length > 8) {
+                  <a class="more" [routerLink]="['/alertes', a.id]">+ {{ a.identifiantsLogsGraylog.length - 8 }} autres événements</a>
+                }
+              }
+            } @else if (alerte.error()) {
+              <p class="sw-muted">Alerte #{{ i.alerteId }} indisponible.</p>
+            } @else {
+              <sw-skeleton variant="block" [rows]="3" [cols]="2" [height]="28" />
+            }
+          </div>
+        </section>
+      }
+
+      <section class="sw-card">
+        <header class="sw-card-header"><h2><mat-icon>timeline</mat-icon>Chronologie</h2></header>
+        <div class="sw-card-body">
+          @if (history.error()) {
+            <p class="sw-muted">Historique indisponible.</p>
+          } @else {
+            <ol class="timeline">
+              @for (t of timeline(); track t.key) {
+                <li [attr.data-tone]="t.tone">
+                  <span class="dot"><mat-icon>{{ t.icon }}</mat-icon></span>
+                  <div class="t-body">
+                    <div class="t-title">{{ t.title }}</div>
+                    @if (t.from || t.to) {
+                      <div class="t-change">
+                        @if (t.enumValues) {
+                          @if (t.from) { <sw-badge [value]="$any(t.from)" /> }
+                          <mat-icon class="arrow">arrow_forward</mat-icon>
+                          <sw-badge [value]="$any(t.to)" />
+                        } @else {
+                          @if (t.from) { <span class="sw-mono old">{{ t.from }}</span><mat-icon class="arrow">arrow_forward</mat-icon> }
+                          <span class="sw-mono">{{ t.to }}</span>
+                        }
+                      </div>
+                    }
+                    <div class="t-meta">
+                      <time [matTooltip]="t.date | serverDate">{{ t.date | ago: refresh.now() }}</time>
+                      @if (t.author) { · par <strong>{{ t.author }}</strong> } @else if (t.key === 'creation') { · moteur de détection ou analyste }
+                    </div>
+                  </div>
+                </li>
+              }
+            </ol>
+            @if (history.isLoading() && !history.hasValue()) { <sw-skeleton variant="block" [rows]="2" [cols]="1" [height]="36" /> }
+          }
+        </div>
+      </section>
+
+      <section class="sw-card">
+        <header class="sw-card-header"><h2><mat-icon>event</mat-icon>Dates</h2></header>
+        <div class="sw-card-body">
+          <dl class="meta">
+            <dt>Créé le</dt><dd class="sw-tabular">{{ i.dateCreation | serverDate }}</dd>
+            <dt>Mis à jour</dt><dd class="sw-tabular">{{ i.dateMiseAJour | serverDate }}</dd>
+            <dt>Clôturé le</dt><dd class="sw-tabular">{{ i.dateCloture | serverDate }}</dd>
+          </dl>
+        </div>
+      </section>
+    </aside>
+  </div>
+} @else {
+  <div class="sw-card"><sw-skeleton variant="block" [rows]="2" [cols]="3" [height]="48" /></div>
+  <div class="layout">
+    <div class="sw-card"><sw-skeleton [rows]="5" [cols]="2" /></div>
+    <div class="sw-card"><sw-skeleton [rows]="5" [cols]="1" /></div>
+  </div>
+}

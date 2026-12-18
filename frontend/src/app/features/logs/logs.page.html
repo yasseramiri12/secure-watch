@@ -1,0 +1,97 @@
+<sw-page-header title="Journaux Graylog" icon="manage_search"
+                subtitle="Recherche dans les événements de sécurité collectés par Graylog (horodatages convertis dans votre fuseau)." />
+
+<form class="sw-card search" [formGroup]="form" (ngSubmit)="search()">
+  <div class="search-row">
+    <mat-form-field subscriptSizing="dynamic" class="q">
+      <mat-icon matPrefix>search</mat-icon>
+      <mat-label>Requête Graylog</mat-label>
+      <input matInput formControlName="requete" class="sw-mono" placeholder="ex. source:fw-edge-01 AND action:deny" autocomplete="off" spellcheck="false" />
+      @if (form.controls.requete.value) {
+        <button matSuffix mat-icon-button type="button" aria-label="Effacer la requête" (click)="clearQuery()"><mat-icon>close</mat-icon></button>
+      }
+    </mat-form-field>
+    <mat-form-field subscriptSizing="dynamic" class="limit">
+      <mat-label>Résultats / page</mat-label>
+      <mat-select formControlName="limit">
+        @for (l of limits; track l) { <mat-option [value]="l">{{ l }}</mat-option> }
+      </mat-select>
+    </mat-form-field>
+    <button mat-flat-button type="submit" class="go" [disabled]="!!customInvalid()"><mat-icon>search</mat-icon> Rechercher</button>
+  </div>
+
+  <div class="range-row">
+    <div class="sw-chip-group" role="group" aria-label="Période">
+      <mat-icon class="range-icon">schedule</mat-icon>
+      @for (r of ranges; track r.key) {
+        <button type="button" class="sw-chip" [class.active]="form.controls.plage.value === r.key" (click)="setRange(r.key)">{{ r.label }}</button>
+      }
+      <button type="button" class="sw-chip" [class.active]="form.controls.plage.value === 'custom'" (click)="setRange('custom')">
+        <mat-icon class="chip-icon">date_range</mat-icon>Personnalisée
+      </button>
+    </div>
+    @if (form.controls.plage.value === 'custom') {
+      <div class="custom">
+        <mat-form-field subscriptSizing="dynamic">
+          <mat-label>Début</mat-label>
+          <input matInput type="datetime-local" formControlName="debut" />
+        </mat-form-field>
+        <mat-form-field subscriptSizing="dynamic">
+          <mat-label>Fin</mat-label>
+          <input matInput type="datetime-local" formControlName="fin" />
+        </mat-form-field>
+        @if (customInvalid(); as msg) { <span class="custom-error" role="alert"><mat-icon>error</mat-icon>{{ msg }}</span> }
+      </div>
+    }
+  </div>
+</form>
+
+<section class="sw-card results">
+  <header class="sw-card-header">
+    <h2><mat-icon>receipt_long</mat-icon>
+      @if (page.hasValue()) { <span class="sw-tabular">{{ page.value().totalResults.toLocaleString('fr-FR') }}</span> événement(s) }
+      @else { Événements }
+    </h2>
+    <span class="sw-muted small">{{ rangeLabel() }}@if (requete()) { · <span class="sw-mono">{{ requete() }}</span> }</span>
+  </header>
+  @if (page.isLoading() && page.hasValue()) { <mat-progress-bar mode="indeterminate" class="loading" /> }
+
+  @if (page.error()) {
+    <sw-empty-state tone="error" [icon]="graylogDown() ? 'cloud_off' : 'error'"
+                    [title]="graylogDown() ? 'Graylog est indisponible' : 'Recherche impossible'"
+                    [message]="graylogDown() ? 'Le serveur Graylog ne répond pas. Réessayez dans un instant.' : 'Vérifiez la syntaxe de la requête et la période.'">
+      <button mat-stroked-button (click)="page.reload()"><mat-icon>refresh</mat-icon> Réessayer</button>
+    </sw-empty-state>
+  } @else if (!page.hasValue()) {
+    <sw-skeleton [rows]="10" [cols]="6" [height]="44" />
+  } @else if (messages().length === 0) {
+    <sw-empty-state icon="search_off" title="Aucun événement" message="Aucun événement ne correspond à cette requête sur la période choisie.">
+      @if (plageValue() !== '7j') { <button mat-stroked-button (click)="setRange('7j')">Élargir à 7 jours</button> }
+    </sw-empty-state>
+  } @else {
+    <div class="sw-table-wrap">
+      <table class="logs" role="grid">
+        <colgroup><col class="c-ts" /><col class="c-lvl" /><col class="c-src" /><col class="c-ip" /><col class="c-user" /><col /></colgroup>
+        <thead>
+          <tr><th>Horodatage</th><th>Niveau</th><th>Source</th><th>IP</th><th>Utilisateur</th><th>Message</th></tr>
+        </thead>
+        <tbody>
+          @for (m of messages(); track m.idGraylog) {
+            <tr tabindex="0" (click)="inspect(m)" (keydown.enter)="inspect(m)" [attr.data-level]="m.severity">
+              <td class="ts sw-mono sw-tabular" [matTooltip]="(m.timestamp | serverDate: 'utc' : 'dd/MM/yyyy HH:mm:ss.SSS') + ' (local) · ' + m.timestamp + 'Z'">
+                <span>{{ m.timestamp | serverDate: 'utc' : 'HH:mm:ss' }}</span><small>{{ m.timestamp | serverDate: 'utc' : 'dd/MM' }}</small>
+              </td>
+              <td>@if (m.severity) { <sw-badge [value]="m.severity" /> } @else { <span class="sw-muted">—</span> }</td>
+              <td class="sw-mono src">{{ m.source ?? '—' }}</td>
+              <td class="sw-mono">{{ m.sourceIp ?? '—' }}</td>
+              <td>{{ m.username ?? '—' }}</td>
+              <td class="msg"><span class="sw-mono">{{ m.message }}</span></td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    </div>
+    <mat-paginator [length]="page.value().totalResults" [pageSize]="limitValue()" [pageIndex]="offsetValue() / limitValue()"
+                   [pageSizeOptions]="limits" (page)="paginate($event)" aria-label="Pagination des événements" />
+  }
+</section>

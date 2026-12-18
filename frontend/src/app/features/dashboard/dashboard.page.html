@@ -1,0 +1,152 @@
+<sw-page-header [title]="greeting()" icon="space_dashboard"
+                subtitle="Vue d’ensemble de la posture de sécurité — données en direct de l’API SecureWatch.">
+  <span class="live sw-muted"><i></i>Mis à jour {{ refresh.lastRefresh() | ago: refresh.now() }}</span>
+</sw-page-header>
+
+<!-- KPIs -->
+<section class="kpis" aria-label="Indicateurs clés">
+  @if (auth.has(P.STATS_READ)) {
+    <sw-kpi-card label="Alertes totales" icon="notifications" link="/alertes" [value]="counters.totalAlerts()" hint="Toutes sévérités" />
+  }
+  @if (auth.has(P.ALERT_READ)) {
+    <sw-kpi-card label="Alertes critiques" icon="crisis_alert" link="/alertes" [query]="{ severite: 'CRITIQUE' }" tone="crit"
+                 [value]="counters.criticalAlerts()" [hint]="counters.capped() ? 'Sur les 100 dernières' : 'Sévérité CRITIQUE'" />
+  }
+  @if (auth.has(P.INCIDENT_READ)) {
+    <sw-kpi-card label="Incidents ouverts" icon="local_fire_department" link="/incidents" [query]="{ statut: 'OUVERT' }" tone="crit"
+                 [value]="counters.openIncidents()" hint="En attente de prise en charge" />
+    <sw-kpi-card label="En cours" icon="pending_actions" link="/incidents" [query]="{ statut: 'EN_COURS' }" tone="high"
+                 [value]="counters.inProgressIncidents()" hint="Investigation en cours" />
+  }
+  @if (auth.has(P.SYSTEM_READ)) {
+    <sw-kpi-card label="Systèmes surveillés" icon="dns" link="/systemes" tone="med" [value]="counters.systemCount()" hint="Hôtes référencés" />
+  }
+  @if (auth.has(P.RULE_READ)) {
+    <sw-kpi-card label="Règles actives" icon="rule" link="/regles" tone="low" [value]="counters.activeRules()"
+                 [suffix]="counters.totalRules() !== null ? '/ ' + counters.totalRules() : ''" hint="Moteur de détection" />
+  }
+</section>
+
+<div class="grid">
+  <!-- Charts -->
+  @if (auth.has(P.STATS_READ)) {
+    <section class="sw-card">
+      <header class="sw-card-header">
+        <h2><mat-icon>donut_large</mat-icon>Alertes par sévérité</h2>
+        <span class="sw-muted sw-tabular">{{ severityTotal() }} au total</span>
+      </header>
+      <div class="sw-card-body">
+        @if (counters.alertStats.error()) {
+          <sw-empty-state compact tone="error" icon="error" title="Statistiques indisponibles" />
+        } @else if (severityChart(); as cfg) {
+          @if (severityTotal() === 0) {
+            <sw-empty-state compact icon="verified" title="Aucune alerte" message="Aucune alerte n’a encore été générée." />
+          } @else {
+            <sw-chart [config]="cfg" label="Répartition des alertes par sévérité" (pointClick)="openSeverity($event)" />
+            <p class="chart-hint">Cliquez sur un segment pour filtrer les alertes.</p>
+          }
+        } @else {
+          <sw-skeleton variant="block" [rows]="4" [cols]="2" [height]="56" />
+        }
+      </div>
+    </section>
+
+    <section class="sw-card">
+      <header class="sw-card-header"><h2><mat-icon>bar_chart</mat-icon>Incidents par statut</h2></header>
+      <div class="sw-card-body">
+        @if (counters.incidentStats.error()) {
+          <sw-empty-state compact tone="error" icon="error" title="Statistiques indisponibles" />
+        } @else if (statusChart(); as cfg) {
+          <sw-chart [config]="cfg" label="Répartition des incidents par statut" (pointClick)="openStatus($event)" />
+          <p class="chart-hint">Cliquez sur une barre pour filtrer les incidents.</p>
+        } @else {
+          <sw-skeleton variant="block" [rows]="4" [cols]="2" [height]="56" />
+        }
+      </div>
+    </section>
+  }
+
+  <!-- Analysis -->
+  <section class="sw-card analysis" *swIfPermission="P.LOG_READ">
+    <header class="sw-card-header">
+      <h2><mat-icon>radar</mat-icon>Analyse Graylog</h2>
+      <button mat-flat-button (click)="analysis.run()" [disabled]="analysis.running()">
+        @if (analysis.running()) { <mat-spinner diameter="16" /> } @else { <mat-icon>play_arrow</mat-icon> }
+        {{ analysis.running() ? 'Analyse…' : 'Lancer une analyse' }}
+      </button>
+    </header>
+    <div class="sw-card-body">
+      @if (analysis.last(); as last) {
+        <div class="metrics">
+          <div><span class="sw-tabular">{{ last.result.logsAnalyses }}</span><label>Logs analysés</label></div>
+          <div><span class="sw-tabular">{{ last.result.reglesDeclenchees }}</span><label>Règles déclenchées</label></div>
+          <div [class.hot]="last.result.alertesGenerees > 0"><span class="sw-tabular">{{ last.result.alertesGenerees }}</span><label>Alertes générées</label></div>
+          <div [class.hot]="last.result.incidentsCrees > 0"><span class="sw-tabular">{{ last.result.incidentsCrees }}</span><label>Incidents créés</label></div>
+        </div>
+        <p class="sw-muted small">Dernière analyse {{ last.at | ago: refresh.now() }}.</p>
+      } @else {
+        <p class="sw-muted intro">
+          Applique immédiatement toutes les règles actives aux événements Graylog récents. Les alertes critiques
+          ouvrent automatiquement un incident urgent.
+        </p>
+      }
+    </div>
+  </section>
+
+  <!-- Critical alerts feed -->
+  <section class="sw-card feed" *swIfPermission="P.ALERT_READ">
+    <header class="sw-card-header">
+      <h2><mat-icon class="crit">crisis_alert</mat-icon>Alertes critiques récentes</h2>
+      <a routerLink="/alertes" [queryParams]="{ severite: 'CRITIQUE' }">Tout voir</a>
+    </header>
+    @if (criticalFeed.error()) {
+      <sw-empty-state compact tone="error" icon="error" title="Chargement impossible" />
+    } @else if (criticalFeed.hasValue()) {
+      @for (a of criticalFeed.value(); track a.id) {
+        <a class="item" [routerLink]="['/alertes', a.id]">
+          <sw-badge [value]="a.severite" />
+          <div class="item-main">
+            <span class="item-title sw-ellipsis">{{ a.titre }}</span>
+            <span class="item-sub sw-ellipsis">
+              <span class="sw-mono">{{ a.systemeNom ?? 'Système inconnu' }}</span> · {{ a.nombreEvenements }} évén. · {{ a.regleNom ?? '—' }}
+            </span>
+          </div>
+          <span class="item-time sw-muted">{{ a.dateGeneration | ago: refresh.now() }}</span>
+        </a>
+      } @empty {
+        <sw-empty-state compact icon="verified_user" title="Aucune alerte critique" message="Rien d’urgent à signaler." />
+      }
+    } @else {
+      <sw-skeleton [rows]="4" [cols]="3" />
+    }
+  </section>
+
+  <!-- Recent incidents feed -->
+  <section class="sw-card feed" *swIfPermission="P.INCIDENT_READ">
+    <header class="sw-card-header">
+      <h2><mat-icon>local_fire_department</mat-icon>Incidents récents</h2>
+      <a routerLink="/incidents">Tout voir</a>
+    </header>
+    @if (incidentFeed.error()) {
+      <sw-empty-state compact tone="error" icon="error" title="Chargement impossible" />
+    } @else if (incidentFeed.hasValue()) {
+      @for (i of incidentFeed.value(); track i.id) {
+        <a class="item" [routerLink]="['/incidents', i.id]">
+          <sw-badge [value]="i.priorite" />
+          <div class="item-main">
+            <span class="item-title sw-ellipsis"><span class="sw-mono ref">{{ i.reference }}</span> {{ i.titre }}</span>
+            <span class="item-sub"><sw-badge [value]="i.statut" />
+              @if (i.assigneANomUtilisateur) { <sw-avatar [name]="i.assigneANomUtilisateur" [size]="18" /> {{ i.assigneANomUtilisateur }} }
+              @else { <span class="sw-muted">Non assigné</span> }
+            </span>
+          </div>
+          <span class="item-time sw-muted">{{ i.dateCreation | ago: refresh.now() }}</span>
+        </a>
+      } @empty {
+        <sw-empty-state compact icon="task_alt" title="Aucun incident" message="Aucun incident n’a été ouvert." />
+      }
+    } @else {
+      <sw-skeleton [rows]="4" [cols]="3" />
+    }
+  </section>
+</div>

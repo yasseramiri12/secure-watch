@@ -1,0 +1,126 @@
+<sw-page-header title="Rôles & permissions" icon="admin_panel_settings"
+                subtitle="Contrôle d’accès par rôle : chaque permission protège un ou plusieurs endpoints de l’API (@RequirePermission).">
+  <button mat-flat-button *swIfPermission="P.ROLE_MANAGE" (click)="create()"><mat-icon>add</mat-icon> Nouveau rôle</button>
+</sw-page-header>
+
+@if (roles.error()) {
+  <div class="sw-card">
+    <sw-empty-state tone="error" icon="cloud_off" title="Impossible de charger les rôles">
+      <button mat-stroked-button (click)="roles.reload()"><mat-icon>refresh</mat-icon> Réessayer</button>
+    </sw-empty-state>
+  </div>
+} @else if (!roles.hasValue()) {
+  <div class="cards">@for (i of [1, 2, 3, 4]; track i) { <div class="sw-card"><sw-skeleton variant="block" [rows]="3" [cols]="2" [height]="26" /></div> }</div>
+  <div class="sw-card"><sw-skeleton [rows]="8" [cols]="5" /></div>
+} @else {
+  <!-- Role cards -->
+  <section class="cards" aria-label="Rôles">
+    @for (r of sortedRoles(); track r.id) {
+      <article class="sw-card role">
+        <header>
+          <span class="code sw-mono" [title]="r.code">{{ r.code }}</span>
+          @if (r.roleSysteme) { <span class="sys" matTooltip="Rôle système : non supprimable, permissions modifiables"><mat-icon>shield</mat-icon>Système</span> }
+          <span class="sw-grow"></span>
+          @if (canManage()) {
+            <button mat-icon-button (click)="edit(r)" [attr.aria-label]="'Modifier ' + r.code" matTooltip="Modifier"><mat-icon>edit</mat-icon></button>
+            @if (!r.roleSysteme) {
+              <button mat-icon-button class="del" (click)="remove(r)" [attr.aria-label]="'Supprimer ' + r.code"
+                      [disabled]="(userCount()?.get(r.code) ?? 0) > 0"
+                      [matTooltip]="(userCount()?.get(r.code) ?? 0) > 0 ? 'Encore attribué à des utilisateurs' : 'Supprimer'"><mat-icon>delete</mat-icon></button>
+            }
+          }
+        </header>
+        <h3>{{ r.libelle }}</h3>
+        <p class="desc">{{ r.description || 'Sans description' }}</p>
+        <footer>
+          <span><mat-icon>key</mat-icon><strong class="sw-tabular">{{ r.permissions.length }}</strong> permission(s)</span>
+          @if (userCount(); as counts) { <span><mat-icon>group</mat-icon><strong class="sw-tabular">{{ counts.get(r.code) ?? 0 }}</strong> utilisateur(s)</span> }
+        </footer>
+      </article>
+    }
+  </section>
+
+  <!-- Permission matrix -->
+  <section class="sw-card matrix-card">
+    <header class="sw-card-header">
+      <h2><mat-icon>grid_on</mat-icon>Matrice des permissions</h2>
+      @if (!canManage()) { <span class="sw-muted small"><mat-icon class="inline">visibility</mat-icon> Lecture seule (ROLE_MANAGE requis pour modifier)</span> }
+    </header>
+    @if (canManage()) {
+      <div class="legend sw-muted">
+        <span><mat-icon class="lock">lock</mat-icon> Verrouillé : ADMIN conserve la gestion des rôles</span>
+        <span><span class="swatch not-owned"></span> Non attribuable : vous ne possédez pas cette permission</span>
+        <span><span class="swatch dirty"></span> Modification non enregistrée</span>
+      </div>
+    }
+    <div class="matrix-wrap">
+      <table class="matrix">
+        <thead>
+          <tr>
+            <th class="perm-col">Permission</th>
+            @for (r of sortedRoles(); track r.id) { <th class="role-col"><span class="sw-mono">{{ r.code }}</span></th> }
+          </tr>
+        </thead>
+        @for (g of groups(); track g.categorie) {
+          <tbody>
+            <tr class="cat">
+              <th class="perm-col"><span class="cat-label"><mat-icon>{{ g.icon }}</mat-icon>{{ g.label }}</span></th>
+              @for (r of sortedRoles(); track r.id) {
+                <td>
+                  @if (canManage()) {
+                    @let state = categoryState(r, codesOf(g.items));
+                    <mat-checkbox [checked]="state === 'all'" [indeterminate]="state === 'some'" [disabled]="saving()"
+                                  (change)="toggleCategory(r, codesOf(g.items), $event.checked)"
+                                  [aria-label]="'Toute la catégorie ' + g.label + ' pour ' + r.code" />
+                  }
+                </td>
+              }
+            </tr>
+            @for (p of g.items; track p.code) {
+              <tr>
+                <th class="perm-col">
+                  <span class="sw-mono pcode">{{ p.code }}</span>
+                  @if (p.description !== p.code) { <span class="pdesc">{{ p.description }}</span> }
+                </th>
+                @for (r of sortedRoles(); track r.id) {
+                  @let l = lock(r, p.code);
+                  <td [class.dirty]="changedCells().has(r.id + ':' + p.code)" [class.not-owned]="l === 'not-owned' && !has(r.id, p.code)">
+                    @if (canManage()) {
+                      @if (l === 'admin') {
+                        <mat-icon class="lock" matTooltip="ADMIN doit conserver cette permission">lock</mat-icon>
+                      } @else {
+                        <mat-checkbox [checked]="has(r.id, p.code)" [disabled]="saving() || (l === 'not-owned' && !has(r.id, p.code))"
+                                      (change)="toggle(r, p.code, $event.checked)"
+                                      [matTooltip]="l === 'not-owned' && !has(r.id, p.code) ? 'Vous ne pouvez accorder que des permissions que vous possédez' : ''"
+                                      [aria-label]="p.code + ' pour ' + r.code" />
+                      }
+                    } @else {
+                      @if (has(r.id, p.code)) { <mat-icon class="yes" aria-label="Accordée">check_circle</mat-icon> }
+                      @else { <span class="no" aria-label="Non accordée">·</span> }
+                    }
+                  </td>
+                }
+              </tr>
+            }
+          </tbody>
+        }
+      </table>
+    </div>
+  </section>
+
+  @if (canManage() && (changeCount() > 0 || saveError())) {
+    <div class="save-bar" role="region" aria-label="Modifications en attente">
+      @if (saveError()) {
+        <span class="err"><mat-icon>error</mat-icon>{{ saveError() }}</span>
+      } @else {
+        <span><mat-icon>edit_note</mat-icon><strong class="sw-tabular">{{ changeCount() }}</strong> modification(s) sur {{ changes().length }} rôle(s)
+          <span class="sw-muted">— {{ changes().map(c => c.code).join(', ') }}</span></span>
+      }
+      <span class="sw-grow"></span>
+      <button mat-button (click)="discard()" [disabled]="saving()">Annuler</button>
+      <button mat-flat-button (click)="save()" [disabled]="saving() || changeCount() === 0">
+        @if (saving()) { <mat-spinner diameter="16" /> } <mat-icon>save</mat-icon> Enregistrer
+      </button>
+    </div>
+  }
+}

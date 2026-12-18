@@ -1,0 +1,105 @@
+<mat-sidenav-container class="shell" autosize>
+  <mat-sidenav #sidenav class="nav" [class.rail]="rail()" [mode]="isHandset() ? 'over' : 'side'" [opened]="!isHandset()">
+    <div class="brand">
+      <sw-logo [size]="30" />
+      <div class="brand-text">
+        <span class="brand-name">SecureWatch</span>
+        <span class="brand-sub">Security Operations</span>
+      </div>
+    </div>
+
+    <nav class="nav-groups" aria-label="Navigation principale">
+      @for (g of groups(); track g.label) {
+        <div class="group" role="group" [attr.aria-label]="g.label">
+          <div class="group-label">{{ g.label }}</div>
+          @for (item of g.items; track item.path) {
+            <a class="nav-item" [routerLink]="item.path" routerLinkActive="active" ariaCurrentWhenActive="page"
+               [matTooltip]="item.label" matTooltipPosition="right" [matTooltipDisabled]="!rail()"
+               (click)="isHandset() && sidenav.close()">
+              <mat-icon>{{ item.icon }}</mat-icon>
+              <span class="label">{{ item.label }}</span>
+              @if (badge(item); as b) {
+                <span class="nav-badge" [attr.data-tone]="b.tone" [attr.aria-label]="b.aria">{{ b.text }}</span>
+              }
+            </a>
+          }
+        </div>
+      }
+    </nav>
+
+    @if (!isHandset()) {
+      <button class="collapse-btn" mat-button (click)="collapsed.set(!collapsed())"
+              [attr.aria-label]="collapsed() ? 'Déplier le menu' : 'Replier le menu'" [attr.aria-expanded]="!collapsed()">
+        <mat-icon>{{ collapsed() ? 'left_panel_open' : 'left_panel_close' }}</mat-icon>
+        <span class="label">Replier le menu</span>
+      </button>
+    }
+  </mat-sidenav>
+
+  <mat-sidenav-content class="content">
+    <header class="topbar">
+      @if (isHandset()) {
+        <button mat-icon-button aria-label="Ouvrir le menu" (click)="sidenav.toggle()"><mat-icon>menu</mat-icon></button>
+      }
+      <nav class="crumbs" aria-label="Fil d’Ariane">
+        <ol>
+          @for (c of breadcrumbs.crumbs(); track $index; let last = $last) {
+            <li>
+              @if (c.url && !last) { <a [routerLink]="c.url">{{ c.label }}</a> }
+              @else { <span [attr.aria-current]="last ? 'page' : null" [class.current]="last">{{ c.label }}</span> }
+              @if (!last) { <mat-icon class="sep" aria-hidden="true">chevron_right</mat-icon> }
+            </li>
+          }
+        </ol>
+      </nav>
+
+      <span class="spacer"></span>
+
+      <button mat-button class="refresh" [matMenuTriggerFor]="refreshMenu" aria-label="Rafraîchissement des données">
+        <mat-icon [class.sw-spin]="activity.busy()">sync</mat-icon>
+        <span class="refresh-text">{{ refresh.lastRefresh() | ago: refresh.now() }}</span>
+        @if (refresh.auto()) { <span class="live-dot" title="Rafraîchissement automatique actif"></span> }
+      </button>
+      <mat-menu #refreshMenu="matMenu" xPosition="before">
+        <button mat-menu-item (click)="refresh.refresh()"><mat-icon>refresh</mat-icon>Actualiser maintenant</button>
+        <div class="menu-toggle" (click)="$event.stopPropagation()">
+          <mat-slide-toggle [checked]="refresh.auto()" (change)="refresh.auto.set($event.checked)">Auto (60 s)</mat-slide-toggle>
+        </div>
+      </mat-menu>
+
+      <button mat-flat-button class="analyse" *swIfPermission="P.LOG_READ" (click)="analysis.run()" [disabled]="analysis.running()"
+              matTooltip="POST /api/analyses/lancer — collecte Graylog + moteur de détection">
+        @if (analysis.running()) { <mat-spinner diameter="16" /> } @else { <mat-icon>radar</mat-icon> }
+        <span class="analyse-text">{{ analysis.running() ? 'Analyse…' : 'Lancer une analyse' }}</span>
+      </button>
+
+      <button mat-icon-button (click)="theme.toggle()" [matTooltip]="theme.theme() === 'dark' ? 'Thème clair' : 'Thème sombre'"
+              [attr.aria-label]="theme.theme() === 'dark' ? 'Passer au thème clair' : 'Passer au thème sombre'">
+        <mat-icon>{{ theme.theme() === 'dark' ? 'light_mode' : 'dark_mode' }}</mat-icon>
+      </button>
+
+      <button class="user-btn" mat-button [matMenuTriggerFor]="userMenu" aria-label="Menu utilisateur">
+        <sw-avatar [name]="fullName()" [size]="30" />
+        <span class="user-name">{{ auth.user()?.nomUtilisateur }}</span>
+        <mat-icon iconPositionEnd>expand_more</mat-icon>
+      </button>
+      <mat-menu #userMenu="matMenu" xPosition="before" class="user-menu">
+        <div class="user-card" (click)="$event.stopPropagation()">
+          <sw-avatar [name]="fullName()" [size]="40" />
+          <div>
+            <strong>{{ fullName() }}</strong>
+            <span class="sw-mono sw-muted">{{ auth.user()?.email }}</span>
+            <span class="roles">{{ auth.user()?.roles?.join(' · ') }}</span>
+          </div>
+        </div>
+        <a mat-menu-item routerLink="/profil"><mat-icon>badge</mat-icon>Mon profil</a>
+        <a mat-menu-item routerLink="/profil" fragment="mot-de-passe"><mat-icon>key</mat-icon>Changer le mot de passe</a>
+        <button mat-menu-item (click)="auth.logout()"><mat-icon>logout</mat-icon>Se déconnecter</button>
+      </mat-menu>
+
+      @if (activity.busy()) { <mat-progress-bar class="activity" mode="indeterminate" aria-label="Chargement en cours" /> }
+    </header>
+
+    <main class="main" id="contenu"><router-outlet /></main>
+  </mat-sidenav-content>
+</mat-sidenav-container>

@@ -1,0 +1,64 @@
+<div class="login">
+  <aside class="hero" aria-hidden="true">
+    <div class="hero-grid"></div>
+    <div class="hero-content">
+      <div class="hero-brand"><sw-logo [size]="44" /><span>SecureWatch</span></div>
+      <h1>Supervision et détection<br />d’incidents de sécurité</h1>
+      <p>Corrélation des journaux Graylog, alertes en temps réel et gestion des incidents pour votre SOC.</p>
+      <ul class="features">
+        <li><mat-icon>radar</mat-icon><div><strong>Détection continue</strong><span>Règles appliquées aux flux Graylog</span></div></li>
+        <li><mat-icon>local_fire_department</mat-icon><div><strong>Réponse aux incidents</strong><span>Assignation, historique, commentaires</span></div></li>
+        <li><mat-icon>verified_user</mat-icon><div><strong>Contrôle d’accès</strong><span>JWT et permissions par rôle</span></div></li>
+      </ul>
+      <div class="hero-footer sw-mono">Jakarta EE 11 · WildFly · Oracle 19c · Graylog 7.2</div>
+    </div>
+  </aside>
+
+  <main class="panel">
+    <button mat-icon-button class="theme" (click)="theme.toggle()"
+            [attr.aria-label]="theme.theme() === 'dark' ? 'Passer au thème clair' : 'Passer au thème sombre'">
+      <mat-icon>{{ theme.theme() === 'dark' ? 'light_mode' : 'dark_mode' }}</mat-icon>
+    </button>
+
+    <form class="card" [formGroup]="form" (ngSubmit)="submit()" novalidate>
+      <div class="mobile-brand"><sw-logo [size]="36" /><span>SecureWatch</span></div>
+      <h2>Connexion</h2>
+      <p class="hint">Accédez à la console de supervision.</p>
+
+      @if (raison() === 'expiree') {
+        <div class="sw-banner warn" role="status"><mat-icon>schedule</mat-icon><span>Votre session a expiré. Reconnectez-vous pour continuer.</span></div>
+      }
+      @if (error()) {
+        <div class="sw-banner error" role="alert"><mat-icon>gpp_bad</mat-icon><span>{{ error() }}</span></div>
+      }
+
+      <mat-form-field>
+        <mat-label>Nom d’utilisateur</mat-label>
+        <mat-icon matPrefix>person</mat-icon>
+        <input matInput formControlName="nomUtilisateur" autocomplete="username" autocapitalize="none" spellcheck="false" required />
+        @if (form.controls.nomUtilisateur.hasError('required')) { <mat-error>Nom d’utilisateur requis</mat-error> }
+      </mat-form-field>
+
+      <mat-form-field>
+        <mat-label>Mot de passe</mat-label>
+        <mat-icon matPrefix>lock</mat-icon>
+        <input matInput [type]="showPwd() ? 'text' : 'password'" formControlName="motDePasse" autocomplete="current-password"
+               required (keyup)="onKey($event)" (keydown)="onKey($event)" />
+        <button mat-icon-button matSuffix type="button" (click)="showPwd.set(!showPwd())"
+                [attr.aria-label]="showPwd() ? 'Masquer le mot de passe' : 'Afficher le mot de passe'" [attr.aria-pressed]="showPwd()">
+          <mat-icon>{{ showPwd() ? 'visibility_off' : 'visibility' }}</mat-icon>
+        </button>
+        @if (capsLock()) { <mat-hint class="caps"><mat-icon>keyboard_capslock</mat-icon> Verr. Maj activé</mat-hint> }
+        @if (form.controls.motDePasse.hasError('required')) { <mat-error>Mot de passe requis</mat-error> }
+      </mat-form-field>
+
+      <button mat-flat-button class="submit" type="submit" [disabled]="loading()">
+        @if (loading()) { <mat-spinner diameter="18" /> }
+        {{ loading() ? 'Connexion…' : 'Se connecter' }}
+        @if (!loading()) { <mat-icon iconPositionEnd>arrow_forward</mat-icon> }
+      </button>
+
+      <p class="legal"><mat-icon>shield_lock</mat-icon> Accès réservé au personnel autorisé.</p>
+    </form>
+  </main>
+</div>

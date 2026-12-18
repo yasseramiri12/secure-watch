@@ -1,0 +1,36 @@
+:host { display: flex; flex-direction: column; gap: 16px; }
+.search { padding: 16px 18px; display: flex; flex-direction: column; gap: 12px; overflow: visible; }
+.search-row { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+.q { flex: 1; min-width: 280px; }
+.q mat-icon[matPrefix] { margin: 0 4px 0 10px; color: var(--sw-muted); }
+.limit { width: 176px; }
+.go { height: 44px; }
+.range-row { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
+.range-icon { color: var(--sw-muted); align-self: center; margin-right: 4px; }
+.chip-icon { font-size: 16px; width: 16px; height: 16px; }
+.custom { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+.custom mat-form-field { width: 220px; }
+.custom-error { display: inline-flex; align-items: center; gap: 6px; color: var(--sw-crit); font-size: 13px; }
+.custom-error mat-icon { font-size: 18px; width: 18px; height: 18px; }
+.small { font-size: 12px; }
+.loading { margin-bottom: -4px; }
+
+table.logs { width: 100%; min-width: 980px; table-layout: fixed; border-collapse: collapse; font-size: 13px; }
+.logs col.c-ts { width: 132px; } .logs col.c-lvl { width: 136px; } .logs col.c-src { width: 150px; }
+.logs col.c-ip { width: 130px; } .logs col.c-user { width: 110px; }
+.logs th { position: sticky; top: 0; text-align: left; padding: 10px 12px; font-size: 11px; font-weight: 600; text-transform: uppercase;
+  letter-spacing: .06em; color: var(--sw-muted); background: var(--sw-surface-2); border-bottom: 1px solid var(--sw-border); white-space: nowrap; }
+.logs td { padding: 8px 12px; border-bottom: 1px solid var(--sw-border); vertical-align: middle; white-space: nowrap; }
+.logs tbody tr { cursor: pointer; transition: background .1s; }
+.logs tbody tr:hover td, .logs tbody tr:focus-visible td { background: var(--sw-surface-2); }
+.logs tbody tr:focus-visible { outline: 2px solid var(--sw-accent); outline-offset: -2px; }
+.logs tr[data-level='CRITIQUE'] td:first-child { box-shadow: inset 3px 0 0 var(--sw-crit); }
+.logs tr[data-level='ERREUR'] td:first-child { box-shadow: inset 3px 0 0 var(--sw-crit); }
+.logs tr[data-level='AVERTISSEMENT'] td:first-child { box-shadow: inset 3px 0 0 var(--sw-high); }
+.ts span { color: var(--sw-text-strong); }
+.ts small { margin-left: 8px; color: var(--sw-subtle); font-size: 11px; }
+.src { color: var(--sw-accent); }
+.msg { white-space: normal; }
+.src, .logs td { overflow: hidden; text-overflow: ellipsis; }
+.msg span { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; color: var(--sw-text); }
+mat-paginator { background: transparent; border-top: 1px solid var(--sw-border); }
