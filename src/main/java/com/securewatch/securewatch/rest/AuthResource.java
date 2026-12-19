@@ -6,6 +6,7 @@ import com.securewatch.securewatch.dto.ErreurDto;
 import com.securewatch.securewatch.dto.UtilisateurDto;
 import com.securewatch.securewatch.exception.NonAuthentifieException;
 import com.securewatch.securewatch.security.JwtService;
+import com.securewatch.securewatch.security.PermissionCache;
 import com.securewatch.securewatch.security.RequirePermission;
 import com.securewatch.securewatch.security.SecureWatchPrincipal;
 import com.securewatch.securewatch.service.UserService;
@@ -21,6 +22,7 @@ import jakarta.ws.rs.core.MediaType;
 import jakarta.ws.rs.core.Response;
 
 import java.time.LocalDateTime;
+import java.util.List;
 import java.util.Optional;
 
 @Path("/auth")
@@ -37,6 +39,9 @@ public class AuthResource {
 
     @Inject
     private SecurityContext securityContext;
+
+    @Inject
+    private PermissionCache permissionCache;
 
     @POST
     @Path("/login")
@@ -72,6 +77,19 @@ public class AuthResource {
     public UtilisateurDto profilCourant() {
         if (securityContext.getCallerPrincipal() instanceof SecureWatchPrincipal principal) {
             return userService.consulterUtilisateur(principal.getUtilisateurId());
+        }
+        throw new NonAuthentifieException("Authentification requise.");
+    }
+
+    @GET
+    @Path("/me/permissions")
+    @RequirePermission
+    public List<String> permissionsCourantes() {
+        if (securityContext.getCallerPrincipal() instanceof SecureWatchPrincipal principal) {
+            return permissionCache.obtenirPermissions(principal.getUtilisateurId())
+                    .stream()
+                    .sorted()
+                    .toList();
         }
         throw new NonAuthentifieException("Authentification requise.");
     }
